@@ -89,7 +89,7 @@ p { margin: 0; }
 .field label { font-weight: 600; font-size: 0.92rem; }
 .field .hint { font-size: 0.8rem; color: var(--muted); }
 .row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
-input[type="text"], input[type="date"], input[type="password"], select, textarea {
+input[type="text"], input[type="date"], input[type="time"], input[type="password"], select, textarea {
   font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 10px 12px; width: 100%;
 }
@@ -180,6 +180,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 0.92rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
+.toast { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px 14px; border-radius: 8px; background: var(--verify-soft); border: 1px solid var(--verify); }
+.toast strong { color: var(--verify); }
+.btn-hint { font-size: 0.82rem; color: var(--muted); margin-top: -6px; }
+.preview { border: 2px dashed var(--accent); border-radius: var(--r); padding: 14px; display: grid; gap: 12px; background: var(--bg); }
+.preview-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.preview .phone { max-width: none; }
+.notes-box summary { cursor: pointer; font-weight: 700; }
+.notes-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.notes-list li { padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 0.9rem; }
 .loading { padding: 40px 0; text-align: center; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .flash { animation: flash 1.2s ease-out; } }
 @keyframes flash { from { box-shadow: 0 0 0 4px var(--accent-soft); } to { box-shadow: 0 0 0 0 transparent; } }
@@ -266,13 +275,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   var LS_SESSION = "careward:session:v1";
   var DOC_PATH = "careward/practice";
 
-  function emptyState() { return { schema: 1, facilityId: FACILITY.id, caseRec: null, task: null, events: [] }; }
+  function emptyState() { return { schema: 1, facilityId: FACILITY.id, caseRec: null, task: null, events: [], notes: [] }; }
   function normalize(d) {
     var s = emptyState();
     if (d && typeof d === "object") {
       s.caseRec = d.caseRec || null;
       s.task = d.task || null;
       s.events = Array.isArray(d.events) ? d.events : [];
+      s.notes = Array.isArray(d.notes) ? d.notes : [];
     }
     return s;
   }
@@ -363,7 +373,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
   /* UI-only memory: form drafts and transient messages */
   var drafts = {};
-  var ui = { confirmReset: false, showReturn: false, staffOpen: true, msg: "" };
+  var ui = { confirmReset: false, confirmClearNotes: false, preview: false, msg: "", toast: null };
+  function toast(title, body) { ui.toast = { title: title, body: body || "" }; }
 
   function draft(key, fallback) { return Object.prototype.hasOwnProperty.call(drafts, key) ? drafts[key] : fallback; }
 
@@ -393,6 +404,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     addEvent(s, "citation", "Entered practice citation " + f.tag, m);
     ["c_tag", "c_title", "c_date", "c_scope", "c_statement", "c_residents"].forEach(function (k) { delete drafts[k]; });
     ui.msg = "";
+    toast("Citation " + f.tag + " saved.", "Next, assign one corrective action to an employee.");
     setState(s);
   }
 
@@ -402,11 +414,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       title: (draft("a_title", "") || "").trim(),
       assignee: draft("a_assignee", ""),
       due: draft("a_due", offsetDate(2)),
+      dueTime: draft("a_due_time", "06:00"),
       instructions: (draft("a_instructions", "") || "").trim(),
       proof: (draft("a_proof", "") || "").trim(),
       checklist: (draft("a_checklist", "") || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean)
     };
-    if (!f.title || !f.assignee || !f.due || !f.instructions || !f.proof || !f.checklist.length) {
+    if (!f.title || !f.assignee || !f.due || !f.dueTime || !f.instructions || !f.proof || !f.checklist.length) {
       ui.msg = "Fill in every field: the action, the employee, the due date, instructions, proof needed, and at least one checklist item."; render(); return;
     }
     var who = acct(f.assignee);
@@ -414,13 +427,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var c = stamp(m);
     s.task = {
       id: uid("task"), caseId: s.caseRec.id, title: f.title, assigneeId: who.id, assigneeName: who.name,
-      dueDate: f.due, instructions: f.instructions, proof: f.proof,
+      dueDate: f.due, dueTime: f.dueTime, instructions: f.instructions, proof: f.proof,
       checklist: f.checklist.map(function (t, i) { return { id: "i" + (i + 1), text: t }; }),
       status: "assigned", assigned: c, read: null, submitted: null, verified: null, returned: null, round: 1
     };
-    addEvent(s, "assigned", "Assigned corrective action to " + who.name + ", due " + fmtDate(f.due), m);
-    ["a_title", "a_assignee", "a_due", "a_instructions", "a_proof", "a_checklist"].forEach(function (k) { delete drafts[k]; });
-    ui.msg = "";
+    addEvent(s, "assigned", "Assigned corrective action to " + who.name + ", due " + fmtDue({ dueDate: f.due, dueTime: f.dueTime }), m);
+    ["a_title", "a_assignee", "a_due", "a_due_time", "a_instructions", "a_proof", "a_checklist"].forEach(function (k) { delete drafts[k]; });
+    ui.msg = ""; ui.preview = false;
+    toast("Assigned to " + who.name + ".", "It is on " + who.first + "'s phone now under My assignments. " + who.first + "'s steps will fill in below as they happen. You don't need to refresh.");
     setState(s);
   }
 
@@ -430,6 +444,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     s.task.read = stamp(m);
     s.task.status = "acknowledged";
     addEvent(s, "read", "I read the update", m);
+    toast("Recorded: you read the update.", "Dana can see this now. Next, do the work and check off each item below.");
     setState(s);
   }
 
@@ -447,6 +462,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     t.checklist.forEach(function (it) { delete drafts["chk_" + t.id + "_" + it.id]; });
     delete drafts["s_proof_" + t.id];
     ui.msg = "";
+    toast("Sent to " + t.assigned.byName + " for review.", "You're finished for now. A green Verified note will appear at the bottom of this page when the DON signs off.");
     setState(s);
   }
 
@@ -458,6 +474,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     s.task.status = "verified";
     addEvent(s, "verified", "I verified the result", m, c.note || "");
     delete drafts.v_note;
+    toast("Verified. This corrective action is complete.", t.assigneeName + " can see your sign-off. Use Copy record to save the full history.");
     setState(s);
   }
 
@@ -473,14 +490,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     s.task.status = "returned";
     s.task.round = (s.task.round || 1) + 1;
     addEvent(s, "returned", "Sent back for more work", m, note);
-    delete drafts.v_note; ui.showReturn = false; ui.msg = "";
+    delete drafts.v_note; ui.msg = "";
+    toast("Sent back to " + t.assigneeName + ".", "They will see your note on their phone and can resubmit.");
     setState(s);
   }
 
   function resetPractice() {
     var m = me(); if (!m || m.role !== "don") return;
-    drafts = {}; ui = { confirmReset: false, showReturn: false, staffOpen: true, msg: "" };
-    setState(emptyState());
+    drafts = {}; ui = { confirmReset: false, confirmClearNotes: false, preview: false, msg: "", toast: null };
+    var s = emptyState(); s.notes = state.notes.slice();
+    toast("Practice case cleared.", "Your test notes were kept. Enter a new citation to start again.");
+    setState(s);
   }
 
   function fillCitationExample() {
@@ -493,6 +513,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     drafts.a_proof = PRACTICE_ACTION.proof; drafts.a_checklist = PRACTICE_ACTION.checklist;
     if (!drafts.a_assignee) drafts.a_assignee = "cna-marcus";
     if (!drafts.a_due) drafts.a_due = offsetDate(2);
+    if (!drafts.a_due_time) drafts.a_due_time = "06:00";
     ui.msg = ""; render();
   }
 
@@ -506,12 +527,40 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var want = a.role === "don" ? "admin" : "staff";
     if (route() !== want) location.hash = want; else render();
   }
-  function signOut() { session = null; lsDel(LS_SESSION); drafts = {}; ui.msg = ""; render(); }
+  function signOut() { session = null; lsDel(LS_SESSION); drafts = {}; ui.msg = ""; ui.toast = null; ui.preview = false; render(); }
+
+  function saveNote() {
+    var m = me(); if (!m) return;
+    var text = (drafts.note_text || "").trim();
+    if (!text) { ui.noteMsg = "Type what happened first."; render(); return; }
+    var s = clone(state);
+    var n = stamp(m); n.id = uid("note"); n.text = text;
+    n.where = m.role === "don" ? "Admin" : "Staff";
+    n.step = state.task ? (STATUS_TEXT[state.task.status] || state.task.status) : state.caseRec ? "Citation entered, not assigned" : "No citation yet";
+    s.notes.push(n);
+    delete drafts.note_text; ui.noteMsg = "Saved. Thanks, keep going.";
+    setState(s);
+  }
+  function clearNotes() {
+    var m = me(); if (!m || m.role !== "don") return;
+    var s = clone(state); s.notes = []; ui.confirmClearNotes = false;
+    setState(s);
+  }
 
   /* ------------------------------------------------------------------ *
    * Derived values                                                     *
    * ------------------------------------------------------------------ */
-  function isOverdue(t) { return t && t.status !== "verified" && t.status !== "submitted" && t.dueDate < todayYmd(); }
+  function dueAt(t) {
+    var p = (t.dueDate || "").split("-"); var tm = (t.dueTime || "23:59").split(":");
+    return new Date(+p[0], +p[1] - 1, +p[2], +tm[0], +tm[1]);
+  }
+  function fmtTime(hm) {
+    if (!hm) return "";
+    var tm = hm.split(":"); var d = new Date(2000, 0, 1, +tm[0], +tm[1]);
+    return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  function fmtDue(t) { return (t.dueTime ? "By " + fmtTime(t.dueTime) + ", " : "") + fmtDate(t.dueDate); }
+  function isOverdue(t) { return t && t.status !== "verified" && t.status !== "submitted" && dueAt(t) < new Date(); }
   var STATUS_TEXT = { assigned: "Assigned, not yet read", acknowledged: "Read, work in progress", submitted: "Submitted, waiting for DON review", verified: "Verified", returned: "Sent back for more work" };
   function statusChip(t) {
     var h = '<span class="chip ' + esc(t.status) + '">' + esc(STATUS_TEXT[t.status] || t.status) + "</span>";
@@ -577,7 +626,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     }
     if (t) {
       L.push("CORRECTIVE ACTION: " + t.title);
-      L.push("Assigned to: " + t.assigneeName + "   Due: " + t.dueDate + "   Status: " + (STATUS_TEXT[t.status] || t.status));
+      L.push("Assigned to: " + t.assigneeName + "   Due: " + fmtDue(t) + "   Status: " + (STATUS_TEXT[t.status] || t.status));
       L.push("Proof required: " + t.proof);
       L.push("Checklist:");
       t.checklist.forEach(function (it) {
@@ -594,6 +643,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     }
     L.push("ACTIVITY LOG");
     state.events.forEach(function (e) { L.push(fmtStamp(e.at) + " | " + e.byName + " | " + e.label + (e.detail ? " | " + e.detail : "")); });
+    if (state.notes.length) {
+      L.push(""); L.push("TEST NOTES (problems noticed while using Careward)");
+      state.notes.forEach(function (n) { L.push(fmtStamp(n.at) + " | " + n.byName + " | " + n.where + " view, " + n.step + " | " + n.text); });
+    }
     return L.join("\n");
   }
 
@@ -652,66 +705,102 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
   function msgHtml() { return ui.msg ? '<p class="error" role="alert">' + esc(ui.msg) + "</p>" : ""; }
 
+  /* ----- Shared pieces ----- */
+  function toastHtml() {
+    if (!ui.toast) return "";
+    return '<div class="toast" role="status"><div><strong>' + esc(ui.toast.title) + "</strong>" + (ui.toast.body ? '<br><span class="small">' + esc(ui.toast.body) + "</span>" : "") +
+      '</div><button class="btn ghost" data-act="toast-close" id="btn-toast-close" aria-label="Dismiss message">Dismiss</button></div>';
+  }
+  function notesHtml(m) {
+    var mine = m.role === "don" ? state.notes : state.notes.filter(function (n) { return n.by === m.id; });
+    var h = '<section class="panel notes-box" id="notes-panel"><details' + (drafts.note_text || ui.noteMsg ? " open" : "") + '><summary>Note a problem with Careward</summary><div style="display:grid;gap:10px;margin-top:10px">' +
+      '<p class="small muted">Testing only. Write down anything confusing, slow or missing, right when it happens. ' + (m.role === "don" ? "Everyone's notes are listed below and included in the copied record." : "The DON's copy of the record includes your notes.") + "</p>" +
+      areaField("note_text", "What happened?", draft("note_text", ""), "Example: I wasn't sure whether to tap Assign or fill in the checklist first.") +
+      (ui.noteMsg ? '<p class="small" role="status">' + esc(ui.noteMsg) + "</p>" : "") +
+      '<div class="actions"><button class="btn secondary" data-act="note-save" id="btn-note-save">Save note</button></div>';
+    if (mine.length) {
+      h += '<span class="label">' + (m.role === "don" ? "All test notes (" + mine.length + ")" : "Your notes") + '</span><ul class="notes-list">' +
+        mine.slice().reverse().map(function (n) {
+          return "<li><span class=\"small muted\">" + esc(n.byName) + " · " + esc(n.where) + " view · " + esc(n.step) + ' · <span class="mono">' + esc(fmtStamp(n.at)) + "</span></span><br>" + nl2br(n.text) + "</li>";
+        }).join("") + "</ul>";
+      if (m.role === "don") {
+        h += ui.confirmClearNotes ?
+          '<div class="actions"><button class="btn danger" data-act="notes-clear-yes" id="btn-notes-clear-yes">Yes, delete all notes</button><button class="btn secondary" data-act="notes-clear-no" id="btn-notes-clear-no">Keep them</button></div>' :
+          '<div class="actions"><button class="btn ghost" data-act="notes-clear" id="btn-notes-clear">Clear all test notes</button></div>';
+      }
+    }
+    return h + "</div></details></section>";
+  }
+
   /* ----- Admin ----- */
   function viewAdmin() {
-    var c = state.caseRec, t = state.task;
-    var h = "";
+    var c = state.caseRec, t = state.task, m = me();
+    var h = toastHtml();
     if (!canWrite) h += '<div class="notice bad">Your claude.ai access to this page is view-only. Ask the owner to share it with you as a Contributor so your changes save.</div>';
 
-    // Step header
     var step = !c ? 1 : !t ? 2 : 3;
     h += '<div class="panel-head"><div style="display:grid;gap:4px"><h1>' + (step === 1 ? "Enter a practice citation" : step === 2 ? "Assign a corrective action" : "Corrective action dashboard") + '</h1><p class="muted">' +
-      (step === 1 ? "Step 1 of 3. Type the citation as it appears on the practice statement of deficiencies." :
-       step === 2 ? "Step 2 of 3. Choose one employee, a due date, and the proof you need." :
-       "Step 3 of 3. Track the employee's response, review the checklist, and verify.") + "</p></div>" +
+      (step === 1 ? "Step 1 of 3. Copy the citation from the practice statement of deficiencies (Form CMS-2567). When you save, you'll assign the fix." :
+       step === 2 ? "Step 2 of 3. Pick one employee and tell them exactly what to do, by when, and what proof you need. Use Preview to see their phone screen before you send it." :
+       stepThreeHint(t)) + "</p></div>" +
       '<span class="step-num">STEP ' + step + " / 3</span></div>";
 
     if (step === 1) {
       h += '<form class="panel" id="citation-form">' +
         '<div class="panel-head"><h2>Citation</h2><button type="button" class="btn secondary" data-act="fill-citation" id="btn-fill-citation">Fill with practice F880 example</button></div>' +
+        '<p class="small muted">Fill in each box from the 2567, or use the example button to fill it in for you.</p>' +
         '<div class="row">' +
-          field("c_tag", "F-tag", "text", draft("c_tag", ""), "Example: F880") +
+          field("c_tag", "F-tag", "text", draft("c_tag", ""), "The F number in the left column of the 2567. Example: F880") +
           field("c_title", "Regulation title", "text", draft("c_title", ""), "Example: Infection Prevention & Control") +
         "</div><div class=\"row\">" +
-          field("c_date", "Survey date", "date", draft("c_date", ""), "") +
-          selectField("c_scope", "Scope / severity", draft("c_scope", ""), [["", "Choose (optional)"]].concat("ABCDEFGHIJKL".split("").map(function (x) { return [x, x]; })), "Letter from the CMS grid") +
+          field("c_date", "Survey date", "date", draft("c_date", ""), "The date the survey ended") +
+          selectField("c_scope", "Scope / severity", draft("c_scope", ""), [["", "Choose (optional)"]].concat("ABCDEFGHIJKL".split("").map(function (x) { return [x, x]; })), "Letter A–L from the CMS grid") +
         "</div>" +
-        areaField("c_statement", "Deficiency statement", draft("c_statement", ""), "What the surveyor found. Use fictional details only.") +
+        areaField("c_statement", "Deficiency statement", draft("c_statement", ""), "What the surveyor found, in their words. Fictional details only.") +
         field("c_residents", "Residents named", "text", draft("c_residents", ""), "Use resident codes like R3, never real names") +
         msgHtml() +
-        '<div class="actions"><button class="btn" type="submit" id="btn-save-citation">Save citation</button></div></form>';
+        '<div class="actions"><button class="btn" type="submit" id="btn-save-citation">Save citation</button></div>' +
+        '<p class="btn-hint">Saves the citation. Nothing is sent to staff yet.</p></form>' + notesHtml(m);
       return h;
     }
 
     if (step === 2) {
       var opts = [["", "Choose an employee"]].concat(STAFF.map(function (a) { return [a.id, a.name + " — " + a.shift]; }));
+      var pick = acct(draft("a_assignee", ""));
       h += '<div class="grid-2"><form class="panel" id="assign-form">' +
         '<div class="panel-head"><h2>Corrective action</h2><button type="button" class="btn secondary" data-act="fill-action" id="btn-fill-action">Fill with practice example</button></div>' +
-        field("a_title", "What needs to be done", "text", draft("a_title", ""), "A short name the employee will recognize") +
-        '<div class="row">' + selectField("a_assignee", "Assign to", draft("a_assignee", ""), opts, "Only this person will see it") +
-          field("a_due", "Due date", "date", draft("a_due", offsetDate(2)), "") + "</div>" +
-        areaField("a_instructions", "Instructions for the employee", draft("a_instructions", ""), "Plain language. This is what they read on their phone.") +
-        areaField("a_proof", "Proof needed", draft("a_proof", ""), "What you need to see before you verify") +
-        areaField("a_checklist", "Checklist items (one per line)", draft("a_checklist", ""), "The employee checks each item before submitting") +
+        field("a_title", "What needs to be done", "text", draft("a_title", ""), "A short name the employee will recognize on their phone") +
+        selectField("a_assignee", "Assign to", draft("a_assignee", ""), opts, "Only this person will see the assignment") +
+        '<div class="row">' + field("a_due", "Due date", "date", draft("a_due", offsetDate(2)), "") +
+          field("a_due_time", "Due by (time)", "time", draft("a_due_time", "06:00"), "Night shift ends 6:00 AM") + "</div>" +
+        areaField("a_instructions", "Instructions for the employee", draft("a_instructions", ""), "Plain language, step by step. This is what they read on their phone.") +
+        areaField("a_proof", "Proof needed", draft("a_proof", ""), "What you need to see before you sign off. Example: who watched the return demonstration.") +
+        areaField("a_checklist", "Checklist items (one per line)", draft("a_checklist", ""), "The employee must check every item before they can submit") +
         msgHtml() +
-        '<div class="actions"><button class="btn" type="submit" id="btn-assign">Assign</button></div></form>' +
-        '<div class="panel"><h2>Citation on file</h2>' + citationCard(c) + "</div></div>";
+        '<div class="actions"><button class="btn" type="submit" id="btn-assign">Assign' + (pick ? " to " + esc(pick.first) : "") + '</button>' +
+        '<button type="button" class="btn secondary" data-act="preview" id="btn-preview">' + (ui.preview ? "Hide preview" : "Preview " + (pick ? esc(pick.first) + "'s" : "the employee's") + " screen") + "</button></div>" +
+        '<p class="btn-hint">Assign sends it to the employee right away. Preview shows their screen without sending anything.</p></form>';
+      h += '<div style="display:grid;gap:20px;min-width:0">';
+      if (ui.preview) h += previewHtml(draftTask(), "This is what " + (pick ? pick.name : "the employee") + " will see. Nothing has been sent yet.");
+      h += '<div class="panel"><h2>Citation on file</h2>' + citationCard(c) + "</div>" + notesHtml(m) + "</div></div>";
       return h;
     }
 
     // Step 3: dashboard
     var who = acct(t.assigneeId);
     h += '<div class="grid-2">';
-    // Left: progress + review
     h += '<div style="display:grid;gap:20px;min-width:0">';
     h += '<section class="panel" id="progress-panel"><div class="panel-head"><h2>' + esc(t.title) + "</h2>" + statusChip(t) + "</div>" +
       '<dl class="kv"><dt>Assigned to</dt><dd><strong>' + esc(t.assigneeName) + "</strong>" + (who ? ' <span class="muted">· ' + esc(who.shift) + "</span>" : "") + "</dd>" +
-      "<dt>Due</dt><dd>" + esc(fmtDate(t.dueDate)) + (isOverdue(t) ? ' <span class="chip overdue">Overdue</span>' : "") + "</dd>" +
+      "<dt>Due</dt><dd>" + esc(fmtDue(t)) + (isOverdue(t) ? ' <span class="chip overdue">Overdue</span>' : "") + "</dd>" +
       '<dt>Assigned</dt><dd>' + esc(t.assigned.byName) + ' · <span class="mono">' + esc(fmtStamp(t.assigned.at)) + "</span></dd>" +
       "<dt>Proof needed</dt><dd>" + nl2br(t.proof) + "</dd></dl>" +
-      stampsHtml(t) + "</section>";
+      stampsHtml(t) +
+      '<p class="small muted">Each box fills in with a name and time when that step happens. This page updates by itself.</p>' +
+      '<div class="actions"><button class="btn secondary" data-act="preview" id="btn-preview">' + (ui.preview ? "Hide " : "See ") + esc(who ? who.first + "'s" : "the employee's") + " screen</button></div>" +
+      (ui.preview ? previewHtml(t, "This is " + t.assigneeName + "'s screen right now. You can look but not tap.") : "") +
+      "</section>";
 
-    // Review panel
     h += '<section class="panel"><h2>Employee response</h2>';
     if (t.status === "submitted" || t.status === "verified") {
       var sub = t.submitted;
@@ -722,7 +811,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
         h += areaField("v_note", "Review note (optional to verify, required to send back)", draft("v_note", ""), "Example: Confirmed with charge nurse Lopez. Log on 100 Hall matches.") +
           msgHtml() +
           '<div class="actions"><button class="btn verify" data-act="verify" id="btn-verify"' + (canWrite ? "" : " disabled") + '>I verified the result</button>' +
-          '<button class="btn secondary" data-act="sendback" id="btn-sendback">Send back for more work</button></div>';
+          '<button class="btn secondary" data-act="sendback" id="btn-sendback">Send back for more work</button></div>' +
+          '<p class="btn-hint">Verify only after you have checked the proof. Send back if something is missing; the employee sees your note.</p>';
       } else {
         h += '<div class="notice good"><strong>Verified</strong> by ' + esc(t.verified.byName) + ' · <span class="mono">' + esc(fmtStamp(t.verified.at)) + "</span>" + (t.verified.note ? "<br>" + nl2br(t.verified.note) : "") + "</div>";
       }
@@ -730,23 +820,52 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       h += '<div class="notice warn"><strong>Sent back</strong> ' + esc(fmtStamp(t.returned.at)) + ": " + nl2br(t.returned.note) + "</div>" +
         '<p class="muted">Waiting for ' + esc(t.assigneeName) + " to resubmit. The checklist will appear here when they do.</p>";
     } else {
-      h += '<p class="muted">' + (t.read ? esc(t.assigneeName) + " has read the update. The checklist will appear here when they submit." : esc(t.assigneeName) + " has not opened the assignment yet.") + "</p>" + checklistReview(t, null);
+      h += '<p class="muted">' + (t.read ? esc(t.assigneeName) + " has read the update. Their checked list will appear here when they submit." : esc(t.assigneeName) + " has not opened the assignment yet.") + "</p>" + checklistReview(t, null);
     }
     h += "</section></div>";
 
-    // Right: citation, log, export, reset
     h += '<div style="display:grid;gap:20px;min-width:0">' +
       '<section class="panel"><h2>Citation</h2>' + citationCard(c) + "</section>" +
       '<section class="panel"><h2>Activity log</h2>' + logHtml() + "</section>" +
+      notesHtml(m) +
       '<section class="panel"><div class="panel-head"><h2>Export record</h2><button class="btn secondary" data-act="copy" id="btn-copy">Copy record</button></div>' +
+        '<p class="small muted">Copies everything below so you can paste it into an email or document.</p>' +
         '<textarea class="record" id="record" readonly>' + esc(recordText()) + "</textarea>" +
         '<p class="small" id="copy-msg" aria-live="polite"></p></section>' +
-      '<section class="panel"><h2>Start over</h2><p class="small muted">Clears this practice citation, the assignment and the activity log for everyone using this link.</p>' +
+      '<section class="panel"><h2>Start over</h2><p class="small muted">Clears this practice citation, the assignment and the activity log for everyone using this link. Test notes are kept.</p>' +
         (ui.confirmReset ? '<div class="notice bad">Delete the practice case and its history? This cannot be undone.</div><div class="actions"><button class="btn danger" data-act="reset-yes" id="btn-reset-yes">Yes, delete and start over</button><button class="btn secondary" data-act="reset-no" id="btn-reset-no">Keep it</button></div>'
                          : '<div class="actions"><button class="btn secondary" data-act="reset" id="btn-reset">Start a new practice case</button></div>') +
       "</section></div>";
     h += "</div>";
     return h;
+  }
+
+  function stepThreeHint(t) {
+    var n = t.assigneeName;
+    if (t.status === "assigned") return "Step 3 of 3. Waiting for " + n + " to open and read the assignment. You don't need to do anything yet.";
+    if (t.status === "acknowledged") return "Step 3 of 3. " + n + " has read it and is doing the work. You'll review it here when they submit.";
+    if (t.status === "returned") return "Step 3 of 3. You sent it back. Waiting for " + n + " to resubmit.";
+    if (t.status === "submitted") return "Step 3 of 3. Your turn: review " + n + "'s checklist and proof below, then verify or send it back.";
+    return "Done. This corrective action is verified. Copy the record for your files.";
+  }
+
+  function draftTask() {
+    var who = acct(draft("a_assignee", ""));
+    var m = me();
+    return {
+      id: "preview", title: draft("a_title", "") || "(No title yet)", assigneeId: who ? who.id : "", assigneeName: who ? who.name : "the employee",
+      dueDate: draft("a_due", offsetDate(2)), dueTime: draft("a_due_time", "06:00"),
+      instructions: draft("a_instructions", "") || "(No instructions yet)", proof: draft("a_proof", "") || "(No proof described yet)",
+      checklist: (draft("a_checklist", "") || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean).map(function (x, i) { return { id: "i" + i, text: x }; }),
+      status: "assigned", assigned: { byName: m ? m.name : "" }, read: null, submitted: null, verified: null, returned: null
+    };
+  }
+
+  function previewHtml(t, caption) {
+    var who = acct(t.assigneeId);
+    return '<div class="preview" aria-label="Preview of the employee screen"><div class="preview-bar"><span class="label">Preview · ' + esc(who ? who.name : "Employee") + "'s phone</span>" +
+      '<button class="btn ghost" data-act="preview" id="btn-preview-close">Close preview</button></div><p class="small">' + esc(caption) + "</p>" +
+      staffTaskHtml(t, true) + "</div>";
   }
 
   function field(id, label, type, value, hint) {
@@ -766,15 +885,27 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var t = state.task && state.task.assigneeId === m.id ? state.task : null;
     var h = '<section class="phone">';
     h += '<div style="display:grid;gap:4px"><h1>My assignments</h1><p class="muted">' + esc(m.name) + " · " + esc(m.shift) + "</p></div>";
+    h += toastHtml();
     if (!canWrite) h += '<div class="notice bad">Your claude.ai access to this page is view-only. Ask the owner to share it with you as a Contributor so your changes save.</div>';
     if (!t) {
-      h += '<div class="panel"><h2>Nothing assigned to you</h2><p class="muted">When the director of nursing assigns you a corrective action, it will show up here. You only see your own assignments.</p></div></section>';
-      return h;
+      h += '<div class="panel"><h2>Nothing assigned to you</h2><p class="muted">When the director of nursing assigns you a corrective action, it will show up here by itself. You only see your own assignments.</p></div>';
+    } else {
+      h += staffTaskHtml(t, false);
     }
-    h += '<div class="panel" id="task-panel">' +
+    h += notesHtml(m) + "</section>";
+    return h;
+  }
+
+  // Renders one assignment as the employee sees it. preview=true makes it look-only (no ids, nothing tappable).
+  function staffTaskHtml(t, preview) {
+    var off = preview || !canWrite ? " disabled" : "";
+    function bid(id) { return preview ? "" : ' id="' + id + '"'; }
+    var h = '<div class="phone">';
+    h += '<div class="panel"' + bid("task-panel") + ">" +
       '<div class="panel-head"><span class="label">Corrective action</span>' + statusChip(t) + "</div>" +
       "<h2>" + esc(t.title) + "</h2>" +
-      '<dl class="kv"><dt>Due</dt><dd><strong>' + esc(fmtDate(t.dueDate)) + "</strong></dd><dt>From</dt><dd>" + esc(t.assigned.byName) + "</dd><dt>Why</dt><dd>Practice citation " + esc(state.caseRec ? state.caseRec.tag + " · " + state.caseRec.title : "") + "</dd></dl></div>";
+      '<dl class="kv"><dt>Due</dt><dd><strong>' + esc(fmtDue(t)) + "</strong></dd><dt>From</dt><dd>" + esc(t.assigned.byName) + "</dd><dt>Why</dt><dd>Practice citation " + esc(state.caseRec ? state.caseRec.tag + " · " + state.caseRec.title : "") + "</dd></dl>" +
+      (t.read ? "" : '<p class="small muted">Three steps: read the instructions, do the work and check it off, then the DON reviews it.</p>') + "</div>";
 
     // Step 1: read
     h += '<div class="panel"><span class="step-num">STEP 1 · READ</span><h2>Instructions</h2><p>' + nl2br(t.instructions) + "</p>" +
@@ -783,35 +914,40 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     if (t.read) {
       h += '<div class="notice" style="background:var(--read-soft)"><strong style="color:var(--read)">I read the update</strong><br><span class="small">' + esc(t.read.byName) + ' · <span class="mono">' + esc(fmtStamp(t.read.at)) + "</span></span></div>";
     } else {
-      h += '<button class="btn read block" data-act="ack" id="btn-ack"' + (canWrite ? "" : " disabled") + ">I read the update</button>";
+      h += '<button class="btn read block" data-act="ack"' + bid("btn-ack") + off + ">I read the update</button>" +
+        '<p class="btn-hint">Tap after you have read the instructions and the proof above. The DON will see that you read it.</p>';
     }
     h += "</div>";
 
     // Step 2: checklist
     h += '<div class="panel"><span class="step-num">STEP 2 · DO THE WORK</span><h2>Checklist</h2>';
-    if (t.status === "returned") h += '<div class="notice warn"><strong>Sent back by ' + esc(t.returned.byName) + ":</strong> " + nl2br(t.returned.note) + "</div>";
-    if (!t.read) {
-      h += '<p class="muted">Tap “I read the update” first. Then the checklist opens.</p>' + checklistReview(t, null);
+    if (t.status === "returned" && t.returned) h += '<div class="notice warn"><strong>Sent back by ' + esc(t.returned.byName) + ":</strong> " + nl2br(t.returned.note) + "<br>Fix what the note asks, then check the list and submit again.</div>";
+    if (!t.read || preview) {
+      h += '<p class="muted">' + (t.read ? "" : "Tap “I read the update” first. Then you can check off each item.") + "</p>" +
+        (t.checklist.length ? checklistReview(t, t.submitted) : '<p class="small muted">(No checklist items yet)</p>');
+      if (preview && !t.submitted) h += '<button class="btn submit block" disabled>I submitted the work</button>';
     } else if (t.submitted) {
       h += checklistReview(t, t.submitted) + '<div class="field"><span class="label">Your proof</span><p>' + nl2br(t.submitted.proof) + "</p></div>" +
         '<div class="notice" style="background:var(--submit-soft)"><strong style="color:var(--submit)">I submitted the work</strong><br><span class="small">' + esc(t.submitted.byName) + ' · <span class="mono">' + esc(fmtStamp(t.submitted.at)) + "</span></span></div>";
     } else {
-      h += '<ul class="checklist">' + t.checklist.map(function (it) {
+      h += '<p class="small muted">Do each item, then check it off. Every box must be checked before you can submit.</p>' +
+        '<ul class="checklist">' + t.checklist.map(function (it) {
         var k = "chk_" + t.id + "_" + it.id;
         return '<li><label class="check" for="' + k + '"><input type="checkbox" id="' + k + '" data-draft="' + k + '"' + (drafts[k] ? " checked" : "") + "><span>" + esc(it.text) + "</span></label></li>";
       }).join("") + "</ul>" +
-        areaField("s_proof_" + t.id, "Your proof", draft("s_proof_" + t.id, ""), "Example: Charge nurse J. Lopez watched my return demo at 0230. Refilled dispensers at 104 and 112.") +
+        areaField("s_proof_" + t.id, "Your proof", draft("s_proof_" + t.id, ""), "Answer what the DON asked for above. Example: Charge nurse J. Lopez watched my return demo at 0230. Refilled dispensers at 104 and 112.") +
         msgHtml() +
-        '<button class="btn submit block" data-act="submit" id="btn-submit"' + (canWrite ? "" : " disabled") + ">I submitted the work</button>";
+        '<button class="btn submit block" data-act="submit" id="btn-submit"' + off + ">I submitted the work</button>" +
+        '<p class="btn-hint">Sends your checklist and proof to ' + esc(t.assigned.byName) + " for review.</p>";
     }
     h += "</div>";
 
     // Step 3: verification
     h += '<div class="panel"><span class="step-num">STEP 3 · DON REVIEW</span>';
     if (t.verified) h += '<div class="notice good"><strong style="color:var(--verify)">Verified by ' + esc(t.verified.byName) + '</strong><br><span class="small mono">' + esc(fmtStamp(t.verified.at)) + "</span>" + (t.verified.note ? '<br><span class="small">' + nl2br(t.verified.note) + "</span>" : "") + "</div><p>You're done. Thank you.</p>";
-    else if (t.submitted) h += '<p class="muted">Sent to ' + esc(t.assigned.byName) + ". You'll see a green Verified note here when the DON reviews it.</p>";
-    else h += '<p class="muted">After you submit, the DON reviews your checklist and marks it verified.</p>';
-    h += "</div></section>";
+    else if (t.submitted) h += '<p class="muted">Sent to ' + esc(t.assigned.byName) + ". You'll see a green Verified note here when the DON reviews it. Nothing else to do.</p>";
+    else h += '<p class="muted">After you submit, the DON reviews your checklist and marks it verified. You don\'t need to do anything for this step.</p>';
+    h += "</div></div>";
     return h;
   }
 
@@ -854,12 +990,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var k = e.target && e.target.getAttribute && e.target.getAttribute("data-draft");
     if (!k) return;
     drafts[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    if (k === "note_text" && ui.noteMsg) ui.noteMsg = "";
   });
   document.addEventListener("change", function (e) {
     var k = e.target && e.target.getAttribute && e.target.getAttribute("data-draft");
     if (!k) return;
     drafts[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     if (ui.msg && e.target.type === "checkbox") { ui.msg = ""; }
+    if (k === "a_assignee") render();
   });
   document.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -880,6 +1018,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     else if (a === "submit") submitWork();
     else if (a === "verify") verify();
     else if (a === "sendback") sendBack();
+    else if (a === "toast-close") { ui.toast = null; render(); }
+    else if (a === "preview") { ui.preview = !ui.preview; render(); }
+    else if (a === "note-save") saveNote();
+    else if (a === "notes-clear") { ui.confirmClearNotes = true; render(); }
+    else if (a === "notes-clear-no") { ui.confirmClearNotes = false; render(); }
+    else if (a === "notes-clear-yes") clearNotes();
     else if (a === "reset") { ui.confirmReset = true; render(); }
     else if (a === "reset-no") { ui.confirmReset = false; render(); }
     else if (a === "reset-yes") resetPractice();
@@ -892,7 +1036,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       } catch (err) { if (ta) { ta.focus(); ta.select(); } done("Copy isn't allowed here. Select the record below and copy it."); }
     }
   });
-  window.addEventListener("hashchange", function () { ui.msg = ""; signinPick = null; render(); });
+  window.addEventListener("hashchange", function () { ui.msg = ""; ui.toast = null; ui.preview = false; signinPick = null; render(); });
 
   initStore();
 })();

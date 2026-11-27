@@ -4,6 +4,16 @@ Careward is a prototype for independent Illinois nursing homes. This first build
 
 Everything in it is fictional: the facility (Bluff Ridge Care Center, Godfrey, Illinois), the people, the F880 citation and the residents (R3, R7).
 
+**Plan and roadmap:** the Careward Plan doc on claude.ai (pinned in the sidebar): https://claude.ai/artifact/1rhqfkikJdUG9VgZnwWuFc
+
+## Built-in test helps
+
+- A line of help under each heading, field and main button.
+- A green confirmation banner after each action, saying what happened and what comes next.
+- A due **time** as well as a date (default 6:00 AM, the end of night shift).
+- **Preview** button: the DON can see the employee's phone screen before and after assigning.
+- **Note a problem with Careward** box on both views. Notes are timestamped, kept after "Start over", and added to the copied record.
+
 ## How to open it
 
 **Shared link (use this for the two-person test):** https://claude.ai/artifact/TQgKRsNmycziu5RGnggzqL
