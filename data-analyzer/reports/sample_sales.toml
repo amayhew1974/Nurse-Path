@@ -1,0 +1,84 @@
+# Sample report: runs against the bundled demo database.
+# Copy this file, change [database] and [query], and the rest of the
+# pipeline (cleaning, Excel, dashboard, slides) follows your settings.
+#
+# Column names below are the CLEANED names: lower_snake_case
+# ("Order Date" becomes order_date).
+
+[report]
+name = "Sales Performance Review"
+subtitle = "Orders, revenue and mix by region, channel and product"
+author = "Data Analyzer"
+output_dir = "../output"        # relative to this file
+use_ai_summary = false          # true = let Claude write the summary (needs an API key)
+
+[database]
+url = "sqlite:///../sample_data/sample_sales.db"
+# For a real database, keep the password out of this file:
+# url_env = "ANALYZER_DB_URL"   # read from .env or an environment variable
+
+[query]
+sql = """
+SELECT
+    o.order_id       AS "Order ID",
+    o.order_date     AS "Order Date",
+    c.customer_name  AS "Customer Name",
+    c.segment        AS "Segment",
+    c.region         AS "Region",
+    p.category       AS "Product Category",
+    p.product_name   AS "Product Name",
+    o.sales_channel  AS "Sales Channel",
+    o.sales_rep      AS "Sales Rep",
+    o.units          AS "Units",
+    o.revenue        AS "Revenue",
+    o.discount_pct   AS "Discount Pct"
+FROM orders o
+LEFT JOIN customers c ON c.customer_id = o.customer_id
+LEFT JOIN products  p ON p.product_id  = o.product_id
+"""
+# Or keep the SQL in its own file:  file = "queries/sales.sql"
+# Or pull a whole table:            table = "orders"
+
+[cleaning]
+drop_duplicates = true
+date_columns = ["order_date"]
+numeric_columns = ["units", "revenue", "discount_pct"]
+title_case_columns = ["region", "segment", "sales_channel"]
+required_columns = ["order_id", "order_date", "revenue"]
+min_values = { units = 1 }
+fill_missing = { region = "Unknown" }
+outlier_columns = ["revenue"]
+outlier_method = "log_iqr"
+outlier_threshold = 1.5
+remove_outliers = true          # false = keep them and add an is_outlier column
+
+[analysis]
+date_column = "order_date"
+time_grain = "month"            # day | week | month | quarter | year
+dimensions = ["region", "sales_channel", "product_category", "segment"]
+top_n = 8
+
+# The first measure drives the charts and findings.
+[[analysis.measures]]
+column = "revenue"
+label = "Revenue"
+agg = "sum"
+format = "currency"
+
+[[analysis.measures]]
+column = "order_id"
+label = "Orders"
+agg = "count"
+format = "number"
+
+[[analysis.measures]]
+column = "units"
+label = "Units Sold"
+agg = "sum"
+format = "number"
+
+[[analysis.measures]]
+column = "revenue"
+label = "Average Order Value"
+agg = "mean"
+format = "currency"
