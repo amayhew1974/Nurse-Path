@@ -1,0 +1,16 @@
+pandas>=2.2
+numpy>=1.26
+SQLAlchemy>=2.0
+openpyxl>=3.1
+python-pptx>=1.0
+plotly>=5.20
+python-dotenv>=1.0
+
+# Optional: let Claude write the executive summary (needs an API key)
+anthropic>=0.70
+
+# Database drivers: uncomment the one you need (SQLite needs nothing extra)
+# pyodbc>=5.0            # SQL Server, Access (mssql+pyodbc://...)
+# psycopg[binary]>=3.1   # PostgreSQL (postgresql+psycopg://...)
+# PyMySQL>=1.1           # MySQL / MariaDB (mysql+pymysql://...)
+# oracledb>=2.0          # Oracle (oracle+oracledb://...)
