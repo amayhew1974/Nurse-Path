@@ -23,11 +23,13 @@ def _d3_format(fmt: str, agg: str = "sum") -> str:
         return "$,.2f" if agg == "mean" else "$,.0f"
     if fmt == "percent":
         return ".1%"
+    if fmt == "decimal":
+        return ",.2f"
     return ",.0f"
 
 
 def _axis_format(fmt: str) -> str:
-    return {"currency": "$~s", "percent": ".0%"}.get(fmt, "~s")
+    return {"currency": "$~s", "percent": ".0%", "decimal": ",.1f"}.get(fmt, "~s")
 
 
 def _base_layout(title: str, height: int) -> dict:
@@ -110,11 +112,15 @@ def breakdown_figure(a: Analysis, dim: str) -> go.Figure:
     layout.update(
         bargap=0.35,
         barcornerradius=4,
-        xaxis=dict(visible=False, range=[0, max(values) * 1.18 if values else 1]),
+        xaxis=dict(visible=False, range=[0, max([v for v in values if v == v] + [m.target or 0, 1e-9]) * 1.18]),
         yaxis=dict(autorange="reversed", ticks="", showgrid=False, linecolor=theme.AXIS,
                    tickfont=dict(color=theme.INK, size=12)),
     )
     fig.update_layout(**layout)
+    if m.target is not None:
+        fig.add_vline(x=m.target, line=dict(color=theme.INK_2, width=1.5, dash="dash"),
+                      annotation_text=f"Target {short(m.target, m.format)}", annotation_position="top",
+                      annotation_font=dict(size=11, color=theme.INK_2))
     return fig
 
 
@@ -167,11 +173,15 @@ def build_dashboard(cfg: ReportConfig, a: Analysis, path: Path, log_rows: list[l
     for k in a.kpis:
         delta = ""
         if k.change is not None:
-            cls = "up" if k.change > 0 else "down" if k.change < 0 else ""
+            better = (k.change > 0) == k.higher_is_better
+            cls = "" if not k.change else ("up" if better else "down")
             arrow = "▲" if k.change > 0 else "▼" if k.change < 0 else "●"
             delta = f'<div class="delta {cls}">{arrow} {signed_pct(k.change)} vs prior {a.time_grain}</div>'
         else:
             delta = f'<div class="delta">{e(k.note)}</div>'
+        if k.target is not None:
+            side = "≥" if k.higher_is_better else "≤"
+            delta += f'<div class="delta">{e(k.note)} · target {side} {e(short(k.target, k.format))}</div>'
         tiles.append(f'<div class="tile"><div class="label">{e(k.label)}</div>'
                      f'<div class="value" title="{e(full(k.value, k.format))}">{e(short(k.value, k.format))}</div>{delta}</div>')
 

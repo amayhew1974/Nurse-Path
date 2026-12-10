@@ -1,0 +1,86 @@
+# Nursing patient-care quality: DEMO
+# Runs against a bundled, made-up SQLite database with the same tables as the SQL Server
+# version, so you can see the whole process work before connecting to the real server.
+
+[report]
+name = "Patient Care Quality (Demo)"
+subtitle = "Nursing-sensitive indicators by unit · synthetic demo data"
+author = "Data Analyzer"
+output_dir = "../output"
+use_ai_summary = false
+
+[database]
+url = "sqlite:///../sample_data/nursing_quality.db"
+
+[query]
+file = "../queries/nursing_quality_demo.sql"
+
+[cleaning]
+drop_duplicates = true          # census rows entered twice
+date_columns = ["census_date"]
+title_case_columns = ["unit_type"]
+required_columns = ["unit", "census_date", "patient_days"]
+min_values = { patient_days = 1 }   # unit closed / no patients that day
+fill_missing = { facility = "Unknown", unit_type = "Unknown" }
+
+[analysis]
+date_column = "census_date"
+time_grain = "month"            # day | week | month | quarter | year
+dimensions = ["unit", "unit_type", "facility"]
+top_n = 15
+
+# The first measure drives the charts and findings. Rates are calculated the standard
+# way: total events / total days x 1,000 (never an average of daily rates).
+# Targets are illustrative: replace them with your organisation's goals or benchmarks.
+
+[[analysis.measures]]
+column = "falls"
+label = "Falls per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+per = 1000
+format = "decimal"
+higher_is_better = false
+target = 3.0
+
+[[analysis.measures]]
+column = "falls_with_injury"
+label = "Injury falls per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "pressure_injuries"
+label = "Pressure injuries per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+format = "decimal"
+higher_is_better = false
+target = 1.5
+
+[[analysis.measures]]
+column = "clabsi"
+label = "CLABSI per 1,000 line days"
+agg = "rate"
+denominator = "central_line_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "cauti"
+label = "CAUTI per 1,000 catheter days"
+agg = "rate"
+denominator = "catheter_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "patient_days"
+label = "Patient days"
+agg = "sum"
+format = "number"

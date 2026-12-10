@@ -7,6 +7,7 @@ import math
 EXCEL_FORMATS = {
     "currency": '"$"#,##0',
     "number": "#,##0",
+    "decimal": "#,##0.00",
     "percent": "0.0%",
 }
 
@@ -17,6 +18,8 @@ def short(value: float | None, fmt: str = "number") -> str:
         return "–"
     if fmt == "percent":
         return f"{value * 100:.1f}%"
+    if fmt == "decimal":
+        return f"{value:,.2f}"
     sign = "-" if value < 0 else ""
     v = abs(value)
     for limit, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
@@ -35,6 +38,8 @@ def full(value: float | None, fmt: str = "number") -> str:
         return f"{value * 100:.1f}%"
     if fmt == "currency":
         return f"${value:,.0f}"
+    if fmt == "decimal":
+        return f"{value:,.2f}"
     return f"{value:,.0f}" if float(value).is_integer() or abs(value) >= 100 else f"{value:,.2f}"
 
 

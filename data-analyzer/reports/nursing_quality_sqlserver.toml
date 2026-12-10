@@ -1,0 +1,98 @@
+# Nursing patient-care quality: SQL SERVER
+# Setup (one time):
+#   1. Fill in server and database below.
+#   2. Leave auth = "windows" to sign in as yourself, or use auth = "sql" and put
+#      SQLSERVER_USER / SQLSERVER_PASSWORD in the .env file (see .env.example).
+#   3. If your table or column names differ, edit queries/nursing_quality_sqlserver.sql.
+#   4. Click "Test connection" in the app, then "Run analysis".
+
+[report]
+name = "Patient Care Quality"
+subtitle = "Nursing-sensitive indicators by unit"
+author = "Data Analyzer"
+output_dir = "../output"
+use_ai_summary = false
+
+[database]
+type = "sqlserver"
+server = "YOURSERVER"            # e.g. "SQLPROD01" or "SQLPROD01\\NURSING" (named instance)
+database = "YourDatabase"        # e.g. "QualityDW"
+auth = "windows"                 # windows | sql
+driver = "ODBC Driver 18 for SQL Server"   # or "ODBC Driver 17 for SQL Server"
+trust_server_certificate = true  # usual for on-premises servers with self-signed certificates
+# port = 1433                    # only if your server uses a non-standard port
+# username_env = "SQLSERVER_USER"        # used when auth = "sql"
+# password_env = "SQLSERVER_PASSWORD"
+
+[query]
+file = "../queries/nursing_quality_sqlserver.sql"
+
+[cleaning]
+drop_duplicates = true          # census rows entered twice
+date_columns = ["census_date"]
+title_case_columns = ["unit_type"]
+required_columns = ["unit", "census_date", "patient_days"]
+min_values = { patient_days = 1 }   # unit closed / no patients that day
+fill_missing = { facility = "Unknown", unit_type = "Unknown" }
+
+[analysis]
+date_column = "census_date"
+time_grain = "month"            # day | week | month | quarter | year
+dimensions = ["unit", "unit_type", "facility"]
+top_n = 15
+
+# The first measure drives the charts and findings. Rates are calculated the standard
+# way: total events / total days x 1,000 (never an average of daily rates).
+# Targets are illustrative: replace them with your organisation's goals or benchmarks.
+
+[[analysis.measures]]
+column = "falls"
+label = "Falls per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+per = 1000
+format = "decimal"
+higher_is_better = false
+target = 3.0
+
+[[analysis.measures]]
+column = "falls_with_injury"
+label = "Injury falls per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "pressure_injuries"
+label = "Pressure injuries per 1,000 patient days"
+agg = "rate"
+denominator = "patient_days"
+format = "decimal"
+higher_is_better = false
+target = 1.5
+
+[[analysis.measures]]
+column = "clabsi"
+label = "CLABSI per 1,000 line days"
+agg = "rate"
+denominator = "central_line_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "cauti"
+label = "CAUTI per 1,000 catheter days"
+agg = "rate"
+denominator = "catheter_days"
+format = "decimal"
+higher_is_better = false
+target = 1.0
+
+[[analysis.measures]]
+column = "patient_days"
+label = "Patient days"
+agg = "sum"
+format = "number"

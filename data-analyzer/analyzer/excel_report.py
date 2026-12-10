@@ -27,6 +27,7 @@ EXCEL_MAX_ROWS = 1_048_575
 COMPACT = {
     "currency": '[>=1000000]"$"0.0,,"M";[>=1000]"$"0.0,"K";"$"#,##0',
     "number": '[>=1000000]0.0,,"M";[>=10000]0.0,"K";#,##0',
+    "decimal": "#,##0.00",
     "percent": "0.0%",
 }
 
@@ -110,7 +111,7 @@ class WorkbookBuilder:
             df = df.head(EXCEL_MAX_ROWS)
         formats = {}
         for m in self.a.measures:
-            if m.agg != "count":
+            if m.agg in ("sum", "mean"):
                 formats[m.column] = _measure_fmt(m.format, "sum") if m.format != "currency" else '"$"#,##0.00'
         _write_table(ws, df, "CleanData", formats=formats)
         self.n = max(len(df), 1)
@@ -152,6 +153,8 @@ class WorkbookBuilder:
 
     def _total_formula(self, m) -> str:
         r = self._rng(m.column)
+        if m.agg == "rate":
+            return f"=IFERROR(SUM({r})/SUM({self._rng(m.denominator)})*{m.per:g},\"\")"
         return {"sum": f"=SUM({r})", "count": f"=COUNTA({r})", "mean": f"=IFERROR(AVERAGE({r}),\"\")"}[m.agg]
 
     def _filtered_formula(self, m, key_col: str, key_cell: str) -> str:
@@ -163,6 +166,9 @@ class WorkbookBuilder:
             return f"=SUMPRODUCT({match},{r})"
         if m.agg == "count":
             return f"=SUMPRODUCT({match},--({r}<>\"\"))"
+        if m.agg == "rate":
+            d = self._rng(m.denominator)
+            return f"=IFERROR(SUMPRODUCT({match},{r})/SUMPRODUCT({match},{d})*{m.per:g},\"\")"
         return f"=IFERROR(SUMPRODUCT({match},{r})/SUMPRODUCT({match},--({r}<>\"\")),\"\")"
 
     # ---- summary -----------------------------------------------------------------
@@ -187,7 +193,7 @@ class WorkbookBuilder:
         kpi_rows_start = row + 1
         for m in a.measures:
             row += 1
-            ws.cell(row=row, column=1, value=f"{m.label} ({ {'sum': 'total', 'count': 'count', 'mean': 'average'}[m.agg]})")
+            ws.cell(row=row, column=1, value=f"{m.label} ({m.basis.lower()})")
             c = ws.cell(row=row, column=2, value=self._total_formula(m))
             c.number_format = _measure_fmt(m.format, m.agg)
             self.kpi_cells[m.key] = f"Summary!$B${row}"
@@ -247,7 +253,7 @@ class WorkbookBuilder:
                 row += 1
                 member = str(br[dim])
                 ws.cell(row=row, column=1, value=member)
-                if member == "Other" and m0.agg != "mean":
+                if member == "Other" and m0.additive:
                     f = f"={self._total_formula(m0)[1:]}-SUM(B{first}:B{row - 1})"
                 else:
                     key = '""' if member == "(blank)" else f"$A{row}"

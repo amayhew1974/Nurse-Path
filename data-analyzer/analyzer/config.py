@@ -21,19 +21,51 @@ class ConfigError(ValueError):
 class Measure:
     column: str
     label: str
-    agg: str = "sum"  # sum | mean | count
-    format: str = "number"  # number | currency | percent
+    agg: str = "sum"  # sum | mean | count | rate
+    format: str = "number"  # number | decimal | currency | percent
+    denominator: str | None = None  # rate only: rate = sum(column) / sum(denominator) * per
+    per: float = 1000
+    higher_is_better: bool = True  # false for things like falls or infections
+    target: float | None = None  # optional goal; values on the wrong side of it are called out
 
     def __post_init__(self) -> None:
-        if self.agg not in {"sum", "mean", "count"}:
-            raise ConfigError(f"Measure '{self.column}': agg must be sum, mean or count, not '{self.agg}'.")
-        if self.format not in {"number", "currency", "percent"}:
-            raise ConfigError(f"Measure '{self.column}': format must be number, currency or percent.")
+        if self.agg not in {"sum", "mean", "count", "rate"}:
+            raise ConfigError(f"Measure '{self.column}': agg must be sum, mean, count or rate, not '{self.agg}'.")
+        if self.format not in {"number", "decimal", "currency", "percent"}:
+            raise ConfigError(f"Measure '{self.column}': format must be number, decimal, currency or percent.")
+        if self.agg == "rate" and not self.denominator:
+            raise ConfigError(f"Measure '{self.column}': a rate needs a denominator column "
+                              "(e.g. denominator = \"patient_days\").")
 
     @property
     def key(self) -> str:
         """Unique name for this measure (the same column can be summed and averaged)."""
+        if self.agg == "rate":
+            return f"rate_{self.column}_per_{self.denominator}"
         return f"{self.agg}_{self.column}"
+
+    @property
+    def additive(self) -> bool:
+        """Sums and counts can be added across groups (shares, 'Other' buckets); means and rates can't."""
+        return self.agg in {"sum", "count"}
+
+    @property
+    def columns(self) -> list[str]:
+        return [self.column] + ([self.denominator] if self.denominator else [])
+
+    @property
+    def basis(self) -> str:
+        if self.agg == "rate":
+            return f"per {self.per:,.0f} {self.denominator.replace('_', ' ')}"
+        return {"sum": "Total", "mean": "Average", "count": "Count"}[self.agg]
+
+    def is_better(self, change: float) -> bool:
+        return change > 0 if self.higher_is_better else change < 0
+
+    def misses_target(self, value: float) -> bool:
+        if self.target is None or value != value:  # NaN never misses
+            return False
+        return value < self.target if self.higher_is_better else value > self.target
 
 
 @dataclass
@@ -97,8 +129,44 @@ class ReportConfig:
         return "_".join(keep.split()) or "report"
 
 
+PLACEHOLDERS = {"", "YOURSERVER", "YourDatabase"}
+
+
+def _sqlserver_url(db: dict) -> str:
+    """Build a SQL Server connection from plain settings, so nobody has to hand-encode a URL."""
+    from sqlalchemy.engine import URL
+
+    server = os.environ.get(db.get("server_env", ""), "") or db.get("server", "")
+    database = os.environ.get(db.get("database_env", ""), "") or db.get("database", "")
+    if server in PLACEHOLDERS or database in PLACEHOLDERS:
+        raise ConfigError("SQL Server isn't set up yet: open this report file and fill in server and database "
+                          "under [database] (or set them in .env).")
+    auth = db.get("auth", "windows").lower()
+    query = {"driver": db.get("driver", "ODBC Driver 18 for SQL Server")}
+    if db.get("trust_server_certificate", True):
+        query["TrustServerCertificate"] = "yes"
+    if db.get("encrypt") is not None:
+        query["Encrypt"] = "yes" if db["encrypt"] else "no"
+    username = password = None
+    if auth == "windows":
+        query["Trusted_Connection"] = "yes"
+    elif auth == "sql":
+        user_env, pw_env = db.get("username_env", "SQLSERVER_USER"), db.get("password_env", "SQLSERVER_PASSWORD")
+        username, password = os.environ.get(user_env), os.environ.get(pw_env)
+        if not username or not password:
+            raise ConfigError(f"auth = \"sql\" needs {user_env} and {pw_env} in your .env file (see .env.example).")
+    else:
+        raise ConfigError("[database] auth must be \"windows\" or \"sql\".")
+    port = db.get("port")
+    url = URL.create("mssql+pyodbc", username=username, password=password, host=server,
+                     port=int(port) if port else None, database=database, query=query)
+    return url.render_as_string(hide_password=False)
+
+
 def _resolve_db_url(raw: dict, base: Path) -> str:
     db = raw.get("database") or {}
+    if db.get("type", "").lower() in ("sqlserver", "mssql"):
+        return _sqlserver_url(db)
     url = db.get("url")
     if db.get("url_env"):
         url = os.environ.get(db["url_env"]) or url

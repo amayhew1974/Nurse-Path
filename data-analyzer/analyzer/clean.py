@@ -156,7 +156,7 @@ class Cleaner:
         for c in self.s.title_case_columns:
             if c in df.columns and _is_text(df[c]):
                 col = df[c].astype("string")
-                fixed = col.str.title()
+                fixed = col.str.replace(r"[A-Za-z]+(?:'[A-Za-z]+)?", lambda m: m.group(0).capitalize(), regex=True)
                 changed = int(((fixed != col) & col.notna()).sum())
                 df[c] = fixed
                 if changed:

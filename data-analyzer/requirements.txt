@@ -10,7 +10,7 @@ python-dotenv>=1.0
 anthropic>=0.70
 
 # Database drivers: uncomment the one you need (SQLite needs nothing extra)
-# pyodbc>=5.0            # SQL Server, Access (mssql+pyodbc://...)
+pyodbc>=5.0              # SQL Server (needs Microsoft ODBC Driver 18 installed)
 # psycopg[binary]>=3.1   # PostgreSQL (postgresql+psycopg://...)
 # PyMySQL>=1.1           # MySQL / MariaDB (mysql+pymysql://...)
 # oracledb>=2.0          # Oracle (oracle+oracledb://...)

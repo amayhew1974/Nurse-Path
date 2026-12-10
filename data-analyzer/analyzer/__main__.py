@@ -17,10 +17,14 @@ from .config import APP_DIR, ConfigError, list_reports, load_report
 
 
 def _ensure_sample() -> None:
-    db = APP_DIR / "sample_data" / "sample_sales.db"
-    if not db.exists():
+    """Build the demo databases on first use (they're generated, not stored in git)."""
+    folder = APP_DIR / "sample_data"
+    if not (folder / "sample_sales.db").exists():
         from .sample_data import build_sample_database
-        build_sample_database(db)
+        build_sample_database(folder / "sample_sales.db")
+    if not (folder / "nursing_quality.db").exists():
+        from .nursing_sample import build_nursing_database
+        build_nursing_database(folder / "nursing_quality.db")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="list the reports in the reports folder")
     p_test = sub.add_parser("test", help="check that a report's database can be reached")
     p_test.add_argument("report")
-    sub.add_parser("sample", help="rebuild the sample database")
+    sub.add_parser("sample", help="rebuild the demo databases")
     sub.add_parser("gui", help="open the desktop app (the default)")
     args = parser.parse_args(argv)
 
@@ -44,8 +48,10 @@ def main(argv: list[str] | None = None) -> int:
         return launch()
 
     if args.cmd == "sample":
-        from .sample_data import build_sample_database
-        print(f"Wrote {build_sample_database(APP_DIR / 'sample_data' / 'sample_sales.db')}")
+        for name in ("sample_sales.db", "nursing_quality.db"):
+            (APP_DIR / "sample_data" / name).unlink(missing_ok=True)
+        _ensure_sample()
+        print(f"Rebuilt the demo databases in {APP_DIR / 'sample_data'}")
         return 0
 
     if args.cmd == "list":

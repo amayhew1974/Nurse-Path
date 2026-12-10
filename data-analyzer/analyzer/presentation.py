@@ -34,9 +34,17 @@ WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 TINT = RGBColor(0xF1, 0xF5, 0xFB)
 ICE = RGBColor.from_string(theme.hex6(theme.ACCENT_LIGHT))
 
-EXCEL_NUM = {"currency": '"$"#,##0', "number": "#,##0", "percent": "0.0%"}
+EXCEL_NUM = {"currency": '"$"#,##0', "number": "#,##0", "decimal": "#,##0.00", "percent": "0.0%"}
 AXIS_NUM = {"currency": '[>=1000000]"$"0.0,,"M";[>=1000]"$"0,"K";"$"0',
-            "number": '[>=1000000]0.0,,"M";[>=10000]0,"K";#,##0', "percent": "0%"}
+            "number": '[>=1000000]0.0,,"M";[>=10000]0,"K";#,##0', "decimal": "0.0", "percent": "0%"}
+LABEL_NUM = dict(AXIS_NUM, currency='[>=1000000]"$"0.0,,"M";[>=1000]"$"0.0,"K";"$"0', decimal="0.00")
+
+
+def _change_runs(k, suffix: str):
+    """'▲ +12.0%' coloured by whether the change is good news for this measure."""
+    good = (k.change >= 0) == k.higher_is_better
+    return [(("▲ " if k.change >= 0 else "▼ ") + signed_pct(k.change), {"color": GOOD if good else BAD, "bold": True}),
+            (suffix, {"color": INK2})]
 
 
 def _text(slide, x, y, w, h, paragraphs, size=16, color=INK, bold=False, align=PP_ALIGN.LEFT,
@@ -163,9 +171,9 @@ class DeckBuilder:
               bold=True, color=NAVY, name="Hero value")
         lines = [k.note + (f" · {a.date_range[0]:%b %Y}–{a.date_range[1]:%b %Y}" if a.date_range else "")]
         if k.change is not None:
-            lines.append([(("▲ " if k.change >= 0 else "▼ ") + signed_pct(k.change),
-                           {"color": GOOD if k.change >= 0 else BAD, "bold": True}),
-                          (f" in the latest {a.time_grain}", {})])
+            lines.append(_change_runs(k, f" in the latest {a.time_grain}"))
+        if k.target is not None:
+            lines.append(f"Target {'≥' if k.higher_is_better else '≤'} {short(k.target, k.format)}")
         _text(s, panel_x + Inches(0.4), Inches(3.9), Inches(3.4), Inches(1.0), lines, size=14, color=INK2,
               space_after=4, name="Hero note")
         if a.narrative_source == "claude":
@@ -192,14 +200,11 @@ class DeckBuilder:
                   bold=True, color=INK2)
             _text(s, int(x + pad), int(y + Inches(0.65)), int(cw - 2 * pad), Inches(0.9), short(k.value, k.format),
                   size=44, bold=True, color=NAVY)
-            if k.change is not None:
-                note = [[(("▲ " if k.change >= 0 else "▼ ") + signed_pct(k.change),
-                          {"color": GOOD if k.change >= 0 else BAD, "bold": True}),
-                         (f" vs prior {a.time_grain}", {"color": INK2})]]
-            else:
-                note = [k.note]
-            _text(s, int(x + pad), int(y + ch - Inches(0.6)), int(cw - 2 * pad), Inches(0.35), note, size=13,
-                  color=INK2)
+            basis = k.note + (f" · target {'≥' if k.higher_is_better else '≤'} {short(k.target, k.format)}"
+                              if k.target is not None else "")
+            note = ([_change_runs(k, f" vs prior {a.time_grain}")] if k.change is not None else []) + [basis]
+            _text(s, int(x + pad), int(y + ch - Inches(0.75)), int(cw - 2 * pad), Inches(0.6), note, size=12,
+                  color=INK2, space_after=2)
         s.notes_slide.notes_text_frame.text = "\n".join(f"{k.label}: {full(k.value, k.format)}" for k in a.kpis)
 
     def _commentary(self, s, findings: list[Finding], x, y, w, extra: list[str] | None = None):
@@ -292,7 +297,7 @@ class DeckBuilder:
         plot = ch.plots[0]
         plot.has_data_labels = True
         dl = plot.data_labels
-        dl.number_format, dl.number_format_is_linked = AXIS_NUM[m.format].replace('"$"0,"K"', '"$"0.0,"K"'), False
+        dl.number_format, dl.number_format_is_linked = LABEL_NUM[m.format], False
         dl.position = XL_LABEL_POSITION.OUTSIDE_END
         dl.font.size, dl.font.color.rgb = Pt(12), INK
         extra = []

@@ -16,6 +16,23 @@ It ships with a demo database, so you can see a full run before connecting your 
 
 ---
 
+## Nursing quality reports
+
+Two ready-made reports track nursing-sensitive indicators per 1,000 patient days (or line/catheter days) by unit, unit type and facility, with targets:
+falls, falls with injury, pressure injuries, CLABSI and CAUTI.
+
+- **Patient Care Quality (Demo)** (`reports/nursing_quality_demo.toml`) runs on a fictional hospital database
+  (10 units, 24 months) that is built automatically. Pick it and click Run to see the whole flow.
+- **Patient Care Quality (SQL Server)** (`reports/nursing_quality_sqlserver.toml`) is the same report for your real data:
+  1. Open the file (or click *Edit settings*) and set `server` and `database`.
+  2. Sign-in: leave `auth = "windows"` to use your Windows login, or set `auth = "sql"` and put
+     `SQLSERVER_USER` / `SQLSERVER_PASSWORD` in `.env`.
+  3. Check the table and column names in `queries/nursing_quality_sqlserver.sql` match your database
+     (it expects `dbo.Units`, `dbo.DailyCensus` and `dbo.QualityEvents`; rename them to yours).
+  4. Install [Microsoft ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server), click *Test connection*, then *Run*.
+
+---
+
 ## Quick start (the two clicks)
 
 You need **Python 3.11 or newer** ([python.org/downloads](https://www.python.org/downloads/); on Windows, tick *"Add python.exe to PATH"* during install).
